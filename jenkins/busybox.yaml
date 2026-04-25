@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: efs-debug
+  namespace: default
+spec:
+  containers:
+  - name: busybox
+    image: busybox
+    command: ["sleep", "3600"]
+    volumeMounts:
+    - name: jenkins-home
+      mountPath: /mnt/jenkins-home
+    - name: build-cache
+      mountPath: /mnt/build-cache
+  volumes:
+  - name: jenkins-home
+    persistentVolumeClaim:
+      claimName: jenkins
+  - name: build-cache
+    persistentVolumeClaim:
+      claimName: jenkins-build-cache
+  restartPolicy: Never

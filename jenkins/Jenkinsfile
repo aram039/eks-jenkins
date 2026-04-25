@@ -1,0 +1,73 @@
+pipeline {
+
+    agent { label 'small-agent' }
+
+    tools {
+        nodejs "nodejs-22"
+    }
+
+    environment {
+        REPO_URL = 'https://github.com/SaiUpadhyayula/spring-boot-3-microservices-course.git'
+        BRANCH   = 'master'
+
+        // EFS-backed persistent cache (shared across all agent pods)
+        CACHE_ROOT       = '/home/jenkins/cache'
+        NPM_CONFIG_CACHE = "${CACHE_ROOT}/npm"
+        NODE_MODULES_CACHE = "${CACHE_ROOT}/${BRANCH}-node_modules"
+    }
+
+    stages {
+
+        stage('Checkout Source') {
+            steps {
+                deleteDir()
+                git branch: "${BRANCH}", url: "${REPO_URL}"
+            }
+        }
+
+        stage('Restore Cache') {
+            steps {
+                dir('frontend') {
+                    sh '''
+                        mkdir -p "$NODE_MODULES_CACHE" "$NPM_CONFIG_CACHE"
+
+                        # Symlink node_modules to EFS cache — no copy overhead
+                        rm -rf node_modules
+                        ln -sfn "$NODE_MODULES_CACHE" node_modules
+
+                        if [ "$(ls -A "$NODE_MODULES_CACHE" 2>/dev/null)" ]; then
+                            echo "✅ Cache hit — node_modules restored from EFS"
+                        else
+                            echo "⚠️  Cache miss — fresh install will populate cache"
+                        fi
+                    '''
+                }
+            }
+        }
+
+        stage('Install Dependencies') {
+            steps {
+                dir('frontend') {
+                    sh 'npm install --legacy-peer-deps'
+                }
+            }
+        }
+
+        stage('Build Frontend') {
+            steps {
+                dir('frontend') {
+                    sh 'npm run build'
+                }
+            }
+        }
+    }
+
+    post {
+        success {
+            echo 'Build completed successfully! node_modules cached on EFS for next run.'
+        }
+        failure {
+            echo 'Build failed!'
+        }
+    }
+}

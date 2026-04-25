@@ -1,0 +1,351 @@
+controller:
+  podSecurityContextOverride:
+    runAsUser: 1000
+    fsGroup: 1000
+  customInitContainers:
+    - name: fix-permissions
+      image: busybox
+      command: ["sh", "-c", "chown -R 1000:1000 /var/jenkins_home"]
+      securityContext:
+        runAsUser: 0
+        runAsNonRoot: false
+      volumeMounts:
+        - name: jenkins-home
+          mountPath: /var/jenkins_home
+  image:
+    repository: jenkins/jenkins
+    tag: "2.528.3"
+    pullPolicy: IfNotPresent
+
+  admin:
+    username: admin
+    password: admin
+
+  numExecutors: 0
+
+  jenkinsUrl: http://jenkins.default.svc.cluster.local:8080
+
+  tolerations:
+    - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule
+
+  resources:
+    requests:
+      cpu: "500m"
+      memory: "1Gi"
+    limits:
+      cpu: "1"
+      memory: "2Gi"
+
+  installPlugins:
+    - adoptopenjdk
+    - allure-jenkins-plugin
+    - amazon-ecr
+    - antisamy-markup-formatter
+    - artifactory
+    - azure-ad
+    - blueocean
+    - build-timeout
+    - build-user-vars-plugin
+    - cloudbees-folder
+    - config-file-provider
+    - configuration-as-code
+    - copyartifact
+    - cors-filter
+    - coverage
+    - credentials-binding
+    - database
+    - dependencyanalyzer
+    - dark-theme
+    - docker-commons
+    - docker-java-api
+    - docker-plugin
+    - docker-workflow
+    - ec2
+    - email-ext
+    - envinject
+    - gatling
+    - git
+    - git-client
+    - git-parameter
+    - github
+    - github-branch-source
+    - gradle
+    - gravatar
+    - http_request
+    - jdk-tool
+    - jgiven
+    - junit
+    - junit-attachments
+    - junit-realtime-test-reporter
+    - kubernetes
+    - maven-plugin
+    - multibranch-build-strategy-extension
+    - nodejs
+    - opentelemetry
+    - performance
+    - pipeline-aws
+    - pipeline-github-lib
+    - pipeline-githubnotify-step
+    - pipeline-maven
+    - pipeline-model-definition
+    - pipeline-stage-view
+    - pipeline-utility-steps
+    - rebuild
+    - serenity
+    - slack
+    - ssh-agent
+    - ssh-slaves
+    - terraform
+    - test-results-analyzer
+    - test-stability
+    - throttle-concurrents
+    - timestamper
+    - uno-choice
+    - warnings-ng
+    - workflow-aggregator
+    - workflow-cps
+    - workflow-job
+    - workflow-multibranch
+    - working-hours
+    - ws-cleanup
+    - xray-connector
+
+  overwritePlugins: true
+  overwritePluginsFromImage: true
+  initializeOnce: false
+
+  service:
+    type: ClusterIP
+    port: 8080
+
+  serviceAccount:
+    create: true
+    name: jenkins
+
+  JCasC:
+    enabled: true
+    defaultConfig: false
+    configScripts:
+
+      global-tools: |
+        tool:
+          git:
+            installations:
+              - name: "git"
+                home: "/usr/bin/git"
+          jdk:
+            installations:
+              - name: "JDK17"
+                properties:
+                  - installSource:
+                      installers:
+                        - adoptOpenJDKInstaller:
+                            id: "jdk-17.0.13+11"
+              - name: "JDK21"
+                properties:
+                  - installSource:
+                      installers:
+                        - adoptOpenJDKInstaller:
+                            id: "jdk-21.0.5+11"
+
+          maven:
+            installations:
+              - name: "maven-3.9"
+                properties:
+                  - installSource:
+                      installers:
+                        - maven:
+                            id: "3.9.9"
+
+              - name: "maven3"
+                properties:
+                  - installSource:
+                      installers:
+                        - maven:
+                            id: "3.0.0"
+
+          gradle:
+            installations:
+              - name: "gradle-8"
+                properties:
+                  - installSource:
+                      installers:
+                        - gradleInstaller:
+                            id: "8.7"
+
+          nodejs:
+            installations:
+              - name: "nodejs-20"
+                properties:
+                  - installSource:
+                      installers:
+                        - nodeJSInstaller:
+                            id: "20.20.0"
+              - name: "nodejs-22"
+                properties:
+                  - installSource:
+                      installers:
+                        - nodeJSInstaller:
+                            id: "22.12.0"
+
+      kubernetes-cloud: |
+        jenkins:
+          systemMessage: "Jenkins Controller with Kubernetes Agents + DinD"
+          numExecutors: 0
+          clouds:
+            - kubernetes:
+                name: "kubernetes"
+                serverUrl: "https://kubernetes.default"
+                namespace: "default"
+                jenkinsUrl: "http://jenkins.default.svc.cluster.local:8080"
+                jenkinsTunnel: "jenkins-agent.default.svc.cluster.local:50000"
+                containerCapStr: "20"
+                maxRequestsPerHostStr: "32"
+                templates:
+                  - name: "jnlp-agent-build"
+                    label: "build-agent"
+                    nodeUsageMode: NORMAL
+                    yaml: |
+                      apiVersion: v1
+                      kind: Pod
+                      spec:
+                        volumes:
+                          - name: jenkins-build-cache
+                            persistentVolumeClaim:
+                              claimName: jenkins-build-cache
+                        containers:
+                          - name: jnlp
+                            image: jenkins/jnlp-agent-docker
+                            args: ["$(JENKINS_SECRET)", "$(JENKINS_NAME)"]
+                            env:
+                              - name: DOCKER_HOST
+                                value: tcp://localhost:2375
+                            resources:
+                              requests:
+                                cpu: "200m"
+                                memory: "512Mi"
+                            volumeMounts:
+                              - name: jenkins-build-cache
+                                mountPath: /home/jenkins/cache
+                            command:
+                              - sh
+                              - -c
+                              - |
+                                echo "Waiting for Docker..."
+                                while ! nc -z localhost 2375; do sleep 1; done
+                                exec /usr/local/bin/jenkins-agent
+                          - name: docker
+                            image: docker:24.0.2-dind
+                            securityContext:
+                              privileged: true
+                            env:
+                              - name: DOCKER_TLS_CERTDIR
+                                value: ""
+                            ports:
+                              - containerPort: 2375
+                                name: docker
+                            resources:
+                              requests:
+                                cpu: "200m"
+                                memory: "512Mi"
+                        restartPolicy: Never
+
+                  - name: "jnlp-agent"
+                    label: "small-agent"
+                    nodeUsageMode: NORMAL
+                    yaml: |
+                      apiVersion: v1
+                      kind: Pod
+                      spec:
+                        volumes:
+                          - name: jenkins-build-cache
+                            persistentVolumeClaim:
+                              claimName: jenkins-build-cache                         
+                        containers:
+                          - name: jnlp
+                            image: falconnest/build-agent:v1
+                            args: ["$(JENKINS_SECRET)", "$(JENKINS_NAME)"]
+                            resources:
+                              requests:
+                                cpu: "100m"
+                                memory: "256Mi"                            
+                            volumeMounts:
+                              - name: jenkins-build-cache
+                                mountPath: /home/jenkins/cache
+                          - name: docker
+                            image: docker:24.0.2-dind
+                            securityContext:
+                              privileged: true
+                            env:
+                              - name: DOCKER_TLS_CERTDIR
+                                value: ""
+                            ports:
+                              - containerPort: 2375
+                                name: docker
+                            resources:
+                              requests:
+                                cpu: "200m"
+                                memory: "512Mi"
+                        restartPolicy: Never
+
+                  - name: "jnlp-agent-deploy"
+                    label: "deploy-agent"
+                    nodeUsageMode: NORMAL
+                    yaml: |
+                      apiVersion: v1
+                      kind: Pod
+                      spec:
+                        volumes:
+                          - name: jenkins-build-cache
+                            persistentVolumeClaim:
+                              claimName: jenkins-build-cache
+                        containers:
+                          - name: jnlp
+                            image: falconnest/jenkins-agent-kubectl
+                            args: ["$(JENKINS_SECRET)", "$(JENKINS_NAME)"]
+                            env:
+                              - name: DOCKER_HOST
+                                value: tcp://localhost:2375
+                            resources:
+                              requests:
+                                cpu: "200m"
+                                memory: "512Mi"
+                            volumeMounts:
+                              - name: jenkins-build-cache
+                                mountPath: /home/jenkins/cache
+                            command:
+                              - sh
+                              - -c
+                              - |
+                                echo "Waiting for Docker..."
+                                while ! nc -z localhost 2375; do sleep 1; done
+                                exec /usr/local/bin/jenkins-agent
+                          - name: docker
+                            image: docker:24.0.2-dind
+                            securityContext:
+                              privileged: true
+                            env:
+                              - name: DOCKER_TLS_CERTDIR
+                                value: ""
+                            ports:
+                              - containerPort: 2375
+                                name: docker
+                            resources:
+                              requests:
+                                cpu: "200m"
+                                memory: "512Mi"
+                        restartPolicy: Never    
+
+persistence:
+  enabled: true
+  storageClass: efs-sc
+  accessMode: ReadWriteMany
+  size: 10Gi
+
+rbac:
+  create: true
+
+agent:
+  enabled: true

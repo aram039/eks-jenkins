@@ -1,0 +1,68 @@
+// Example Jenkinsfile demonstrating EFS-backed build cache
+// The build cache PVC (jenkins-build-cache) is mounted at /home/jenkins/cache
+// in the agent pods defined in values.yaml
+
+pipeline {
+    agent {
+        label 'small-agent'  // Uses jnlp-agent template with cache volume
+    }
+
+    environment {
+        MAVEN_CACHE  = '/home/jenkins/cache/.m2/repository'
+        GRADLE_CACHE = '/home/jenkins/cache/.gradle/caches'
+        NPM_CACHE    = '/home/jenkins/cache/.npm'
+        PIP_CACHE    = '/home/jenkins/cache/.pip'
+    }
+
+    stages {
+        stage('Setup Cache Dirs') {
+            steps {
+                sh '''
+                    mkdir -p $MAVEN_CACHE
+                    mkdir -p $GRADLE_CACHE
+                    mkdir -p $NPM_CACHE
+                    mkdir -p $PIP_CACHE
+                    echo "Cache directories ready on EFS"
+                    ls -la /home/jenkins/cache/
+                '''
+            }
+        }
+
+        stage('Build with Cache') {
+            steps {
+                sh '''
+                    echo "=== Using EFS-backed build cache ==="
+
+                    # Maven example: use shared cache
+                    # mvn clean install -Dmaven.repo.local=$MAVEN_CACHE
+
+                    # Gradle example: use shared cache
+                    # gradle build --gradle-user-home=$GRADLE_CACHE
+
+                    # npm example: use shared cache
+                    # npm ci --cache $NPM_CACHE
+
+                    # pip example: use shared cache
+                    # pip install -r requirements.txt --cache-dir $PIP_CACHE
+
+                    echo "Build complete - cache persisted on EFS for next run"
+                '''
+            }
+        }
+
+        stage('Verify Cache') {
+            steps {
+                sh '''
+                    echo "Cache contents after build:"
+                    du -sh /home/jenkins/cache/* 2>/dev/null || echo "Cache is empty (first run)"
+                '''
+            }
+        }
+    }
+
+    post {
+        always {
+            echo 'Build cache on EFS persists across pod restarts and agent scale-ups'
+        }
+    }
+}

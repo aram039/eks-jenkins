@@ -1,0 +1,12 @@
+# Dynamic PVC for build cache - uses EFS StorageClass with access points
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: jenkins-build-cache
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: efs-sc
+  resources:
+    requests:
+      storage: 5Gi
